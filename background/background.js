@@ -19,130 +19,182 @@ function enqueueGitHubPush(submission) {
   return job;
 }
 
-// ── OAuth Flow ──────────────────────────────────────────────────────────────
+// ── GitHub OAuth token handling ────────────────────────────────────────────
 
-/**
- * Initiates GitHub OAuth using chrome.identity.launchWebAuthFlow
- * Replace CLIENT_ID with your actual GitHub OAuth App client ID
- */
-async function authorizeGitHub() {
-  const CLIENT_ID = await getStoredValue("github_client_id");
-  if (!CLIENT_ID) {
-    return { error: "No client ID configured. Please set your GitHub OAuth App Client ID in settings." };
+const GITHUB_OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token";
+let tokenRefreshPromise = null;
+
+function getOAuthErrorMessage(data, fallback) {
+  const messages = {
+    bad_refresh_token: "Your GitHub authorization expired. Reconnect GitHub to continue.",
+    incorrect_client_credentials: "The saved OAuth Client ID is incorrect. Check your GitHub OAuth App settings.",
+    device_flow_disabled: "Device Flow is not enabled for this GitHub OAuth App. Enable it in the app settings and try again.",
+    access_denied: "GitHub authorization was denied.",
+    expired_token: "The GitHub verification code expired. Start authorization again."
+  };
+  return messages[data?.error] || data?.error_description || data?.message || fallback;
+}
+
+async function saveOAuthToken(tokenData) {
+  const token = tokenData?.access_token;
+  if (!token) return { error: "GitHub did not return an access token." };
+
+  try {
+    const userResponse = await fetch(`${GITHUB_API}/user`, {
+      headers: { Authorization: `Bearer ${token}`, "User-Agent": "Code-push" }
+    });
+    const user = await userResponse.json().catch(() => ({}));
+    if (!userResponse.ok || !user.login) {
+      return { error: user.message || "Could not verify the GitHub account for this authorization." };
+    }
+
+    const values = {
+      github_token: token,
+      github_user: user.login,
+      github_avatar: user.avatar_url,
+      github_name: user.name || user.login,
+      github_auth_type: "oauth_device"
+    };
+    const removeKeys = [];
+
+    if (Number(tokenData.expires_in) > 0) {
+      values.github_token_expires_at = Date.now() + Number(tokenData.expires_in) * 1000;
+    } else {
+      removeKeys.push("github_token_expires_at");
+    }
+
+    if (tokenData.refresh_token) {
+      values.github_refresh_token = tokenData.refresh_token;
+      if (Number(tokenData.refresh_token_expires_in) > 0) {
+        values.github_refresh_token_expires_at =
+          Date.now() + Number(tokenData.refresh_token_expires_in) * 1000;
+      } else {
+        removeKeys.push("github_refresh_token_expires_at");
+      }
+    } else {
+      removeKeys.push("github_refresh_token", "github_refresh_token_expires_at");
+    }
+
+    await chrome.storage.local.set(values);
+    if (removeKeys.length) await chrome.storage.local.remove(removeKeys);
+    return { success: true, user: user.login };
+  } catch (error) {
+    return { error: error.message || "Could not save the GitHub authorization." };
+  }
+}
+
+async function getGitHubToken() {
+  const stored = await chrome.storage.local.get([
+    "github_token", "github_client_id", "github_refresh_token",
+    "github_token_expires_at", "github_refresh_token_expires_at"
+  ]);
+  if (!stored.github_token) return null;
+
+  const expiresAt = Number(stored.github_token_expires_at) || 0;
+  if (!expiresAt || expiresAt > Date.now() + 60_000) return stored.github_token;
+
+  if (!stored.github_refresh_token
+    || (Number(stored.github_refresh_token_expires_at) > 0
+      && Number(stored.github_refresh_token_expires_at) <= Date.now())) {
+    throw new Error("Your GitHub authorization expired. Reconnect GitHub to continue.");
   }
 
-  const REDIRECT_URI = chrome.identity.getRedirectURL("github");
-  const scope = "repo user:email";
-  const authURL =
-    `https://github.com/login/oauth/authorize` +
-    `?client_id=${CLIENT_ID}` +
-    `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-    `&scope=${encodeURIComponent(scope)}` +
-    `&response_type=token`;
+  if (tokenRefreshPromise) return tokenRefreshPromise;
 
-  return new Promise((resolve) => {
-    chrome.identity.launchWebAuthFlow(
-      { url: authURL, interactive: true },
-      async (responseUrl) => {
-        if (chrome.runtime.lastError || !responseUrl) {
-          resolve({ error: chrome.runtime.lastError?.message || "Auth cancelled" });
-          return;
-        }
+  tokenRefreshPromise = (async () => {
+    const response = await fetch(GITHUB_OAUTH_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: new URLSearchParams({
+        client_id: stored.github_client_id || "",
+        grant_type: "refresh_token",
+        refresh_token: stored.github_refresh_token
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error || !data.access_token) {
+      throw new Error(getOAuthErrorMessage(data, "Could not refresh your GitHub authorization."));
+    }
 
-        // GitHub OAuth returns code in URL params for web flow
-        const url = new URL(responseUrl);
-        const code = url.searchParams.get("code");
+    const userResponse = await fetch(`${GITHUB_API}/user`, {
+      headers: { Authorization: `Bearer ${data.access_token}`, "User-Agent": "Code-push" }
+    });
+    const user = await userResponse.json().catch(() => ({}));
+    if (!userResponse.ok || !user.login) {
+      throw new Error(user.message || "Could not verify the refreshed GitHub authorization.");
+    }
 
-        if (!code) {
-          // Try to get access_token directly (implicit flow)
-          const hashParams = new URLSearchParams(url.hash.replace("#", ""));
-          const token = hashParams.get("access_token");
-          if (token) {
-            await saveToken(token);
-            resolve({ success: true, token });
-            return;
-          }
-          resolve({ error: "No authorization code received" });
-          return;
-        }
+    const values = {
+      github_token: data.access_token,
+      github_user: user.login,
+      github_avatar: user.avatar_url,
+      github_name: user.name || user.login
+    };
+    const removeKeys = [];
 
-        // Exchange code for token via background (requires client secret)
-        // For security, client secret should be on YOUR backend server
-        // This is a placeholder - see README for server setup
-        const CLIENT_SECRET = await getStoredValue("github_client_secret");
-        if (!CLIENT_SECRET) {
-          resolve({ 
-            error: "Client secret required. Add it in extension settings or set up a token exchange server.",
-            code: code 
-          });
-          return;
-        }
+    if (Number(data.expires_in) > 0) {
+      values.github_token_expires_at = Date.now() + Number(data.expires_in) * 1000;
+    } else {
+      removeKeys.push("github_token_expires_at");
+    }
 
-        try {
-          const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
-            method: "POST",
-            headers: {
-              "Accept": "application/json",
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              client_id: CLIENT_ID,
-              client_secret: CLIENT_SECRET,
-              code: code
-            })
-          });
-          const tokenData = await tokenRes.json();
-          if (tokenData.access_token) {
-            await saveToken(tokenData.access_token);
-            resolve({ success: true, token: tokenData.access_token });
-          } else {
-            resolve({ error: tokenData.error_description || "Token exchange failed" });
-          }
-        } catch (e) {
-          resolve({ error: e.message });
-        }
+    if (data.refresh_token) {
+      values.github_refresh_token = data.refresh_token;
+      if (Number(data.refresh_token_expires_in) > 0) {
+        values.github_refresh_token_expires_at =
+          Date.now() + Number(data.refresh_token_expires_in) * 1000;
+      } else {
+        removeKeys.push("github_refresh_token_expires_at");
       }
-    );
-  });
+    }
+
+    await chrome.storage.local.set(values);
+    if (removeKeys.length) await chrome.storage.local.remove(removeKeys);
+    return data.access_token;
+  })();
+
+  try {
+    return await tokenRefreshPromise;
+  } finally {
+    tokenRefreshPromise = null;
+  }
 }
+
+
 
 // Alternative: Use a Personal Access Token directly
 async function savePersonalAccessToken(token) {
   try {
     const userRes = await fetch(`${GITHUB_API}/user`, {
-      headers: { Authorization: `token ${token}`, "User-Agent": "Code-push" }
+      headers: { Authorization: `Bearer ${token}`, "User-Agent": "Code-push" }
     });
-    if (!userRes.ok) throw new Error("Invalid token");
-    const user = await userRes.json();
+    const user = await userRes.json().catch(() => ({}));
+    if (!userRes.ok || !user.login) throw new Error(user.message || "Invalid token");
+
     await chrome.storage.local.set({
       github_token: token,
       github_user: user.login,
       github_avatar: user.avatar_url,
-      github_name: user.name || user.login
+      github_name: user.name || user.login,
+      github_auth_type: "pat"
     });
+    await chrome.storage.local.remove([
+      "github_token_expires_at", "github_refresh_token", "github_refresh_token_expires_at"
+    ]);
     return { success: true, user: user.login };
-  } catch (e) {
-    return { error: e.message };
+  } catch (error) {
+    return { error: error.message };
   }
-}
-
-async function saveToken(token) {
-  const userRes = await fetch(`${GITHUB_API}/user`, {
-    headers: { Authorization: `token ${token}`, "User-Agent": "Code-push" }
-  });
-  const user = await userRes.json();
-  await chrome.storage.local.set({
-    github_token: token,
-    github_user: user.login,
-    github_avatar: user.avatar_url,
-    github_name: user.name || user.login
-  });
 }
 
 async function logout() {
   await chrome.storage.local.remove([
-    "github_token", "github_user", "github_avatar",
-    "github_name", "selected_repo", "stats", "statsVersion", "syncedProblems"
+    "github_token", "github_user", "github_avatar", "github_name",
+    "github_auth_type", "github_token_expires_at", "github_refresh_token",
+    "github_refresh_token_expires_at", "selected_repo", "stats", "statsVersion", "syncedProblems"
   ]);
   return { success: true };
 }
@@ -281,8 +333,8 @@ async function detectSubmissionApproach(submission) {
   return globalThis.CodePushApproachDetector.detect(submission.code, submission.approachCatalogue || [], parsePython);
 }
 async function analyzeSubmission(submission) {
-  const storage = await chrome.storage.local.get(["github_token", "selected_repo"]);
-  const token = storage.github_token;
+  const storage = await chrome.storage.local.get(["selected_repo"]);
+  const token = await getGitHubToken();
   const repo = storage.selected_repo;
   if (!token || !repo) return { error: "Connect GitHub and select a repository first." };
   try {
@@ -301,8 +353,8 @@ async function analyzeSubmission(submission) {
 }
 
 async function pushToGitHub(submission) {
-  const storage = await chrome.storage.local.get(["github_token", "selected_repo"]);
-  const token = storage.github_token;
+  const storage = await chrome.storage.local.get(["selected_repo"]);
+  const token = await getGitHubToken();
   const repo = storage.selected_repo;
   if (!token || !repo) return { error: "Connect GitHub and select a destination repository first." };
   const folderInfo = getProblemFolder(submission);
@@ -630,17 +682,13 @@ async function listSolutionFiles(token, repo, folder) {
 }
 
 
-function getStoredValue(key) {
-  return chrome.storage.local.get(key).then(r => r[key] || null);
-}
-
 // ── Message Router ──────────────────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message.action) {
-      case "authorize_github":
-        sendResponse(await authorizeGitHub());
+      case "complete_oauth":
+        sendResponse(await saveOAuthToken(message.tokenData));
         break;
       case "save_pat":
         sendResponse(await savePersonalAccessToken(message.token));
@@ -649,15 +697,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse(await logout());
         break;
       case "list_repos": {
-        const { github_token } = await chrome.storage.local.get("github_token");
-        if (!github_token) { sendResponse({ error: "Not authenticated" }); break; }
-        sendResponse({ repos: await listRepos(github_token) });
+        const token = await getGitHubToken();
+        if (!token) { sendResponse({ error: "Not authenticated" }); break; }
+        sendResponse({ repos: await listRepos(token) });
         break;
       }
       case "create_repo": {
-        const { github_token } = await chrome.storage.local.get("github_token");
-        if (!github_token) { sendResponse({ error: "Not authenticated" }); break; }
-        sendResponse(await createRepo(github_token, message.repoName, message.isPrivate));
+        const token = await getGitHubToken();
+        if (!token) { sendResponse({ error: "Not authenticated" }); break; }
+        sendResponse(await createRepo(token, message.repoName, message.isPrivate));
         break;
       }
       case "set_repo":
@@ -690,17 +738,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         break;
       }
       case "save_settings": {
-        await chrome.storage.local.set({
-          github_client_id: message.clientId,
-          github_client_secret: message.clientSecret
-        });
+        const clientId = String(message.clientId || "").trim();
+        if (!clientId) {
+          sendResponse({ error: "Enter your GitHub OAuth App Client ID." });
+          break;
+        }
+        await chrome.storage.local.set({ github_client_id: clientId });
+        await chrome.storage.local.remove(["github_client_secret"]);
         sendResponse({ success: true });
         break;
       }
       default:
         sendResponse({ error: "Unknown action" });
     }
-  })();
+  })().catch(error => {
+    sendResponse({ error: error.message || "Unexpected extension error." });
+  });
   return true; // keep message channel open for async
 });
 
@@ -709,6 +762,7 @@ if (globalThis.__PCS_TEST_MODE__) {
     updateStats, getStats, buildSolutionFile, getProblemFolder,
     languageExtension, toSlug, createSubmissionCommit, buildReadme, listSolutionFiles, enqueueGitHubPush,
     getSubmissionFingerprints, detectSubmissionApproach, findDuplicateSolution, getNextSolutionFileName,
-    validateSolutionFileName, loadExistingSolutionState, analyzeSubmission, pushToGitHub
+    validateSolutionFileName, loadExistingSolutionState, analyzeSubmission, pushToGitHub,
+    saveOAuthToken, getGitHubToken, logout
   };
 }

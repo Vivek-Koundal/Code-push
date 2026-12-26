@@ -332,7 +332,7 @@
 
   <div class="tabs">
     <div class="tab active" data-tab="pat">Personal Access Token</div>
-    <div class="tab" data-tab="oauth">OAuth App</div>
+    <div class="tab" data-tab="oauth">OAuth Device Flow</div>
   </div>
 
   <!-- PAT Tab -->
@@ -349,32 +349,24 @@
       Connect with Token
     </button>
     <div class="divider">or</div>
-    <div class="field">
-      <label>GitHub Username (for OAuth setup)</label>
-      <input type="text" id="username-input" placeholder="your-github-username" />
-    </div>
   </div>
 
-  <!-- OAuth Tab -->
+  <!-- OAuth Device Flow Tab -->
   <div id="tab-oauth" style="display:none;">
     <div class="settings-hint">
-      ℹ️ Set up a <strong>GitHub OAuth App</strong> at <strong>Settings → Developer settings → OAuth Apps</strong>. Set redirect URI to the extension's redirect URL shown below.
+      <strong>One-time setup:</strong> Register a GitHub OAuth App, enable <strong>Device Flow</strong>, and copy its Client ID here. You do not need a Client Secret or a redirect URL for authorization.
     </div>
+    <ol style="margin: 0 0 12px 18px; padding: 0; color: var(--text2); font-size: 11px; line-height: 1.55;">
+      <li>Open <a href="https://github.com/settings/developers" target="_blank" rel="noreferrer" style="color: var(--accent);">GitHub Developer settings</a> → OAuth Apps → New OAuth App.</li>
+      <li>Set the homepage to <code>https://github.com/rifulgoyal/Code-push</code>. Use <code>https://github.com/login/device</code> as the required callback URL; Device Flow does not use it.</li>
+      <li>Check <strong>Enable Device Flow</strong>. Leave token expiration enabled if GitHub shows that option.</li>
+      <li>Register the app, then copy its <strong>Client ID</strong> below. Never paste a Client Secret.</li>
+    </ol>
     <div class="field">
       <label>OAuth App Client ID</label>
-      <input type="text" id="client-id-input" placeholder="Iv1.xxxxxxxxxxxx" />
+      <input type="text" id="client-id-input" placeholder="Iv1.xxxxxxxxxxxx" autocomplete="off" />
     </div>
-    <div class="field">
-      <label>Client Secret (⚠️ stored locally)</label>
-      <input type="password" id="client-secret-input" placeholder="Optional — leave blank to use PAT instead" />
-    </div>
-    <button class="btn btn-secondary" id="btn-save-oauth-settings">Save OAuth Settings</button>
-    <button class="btn btn-github" id="btn-oauth" style="margin-top: 8px;">
-      Authorize with GitHub OAuth
-    </button>
-    <div style="margin-top: 10px; font-size: 11px; color: var(--text2);">
-      Redirect URI: <code id="redirect-uri" style="color: var(--accent); font-size: 10px; word-break: break-all;"></code>
-    </div>
+    <button class="btn btn-github" id="btn-oauth">Continue with GitHub</button>
   </div>
 </div>
 

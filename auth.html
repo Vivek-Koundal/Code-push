@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connect GitHub · Code-push</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      padding: 24px; color: #e6edf3; background: #0d1117;
+      font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main {
+      width: min(100%, 480px); padding: 28px; border: 1px solid #30363d;
+      border-radius: 14px; background: #161b22; box-shadow: 0 18px 48px #0006;
+    }
+    .brand { color: #8b949e; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+    h1 { margin: 8px 0; font-size: 24px; }
+    p { color: #aab6c2; }
+    .status { min-height: 48px; padding: 12px; border-radius: 8px; background: #1c2631; color: #c9d1d9; }
+    .code-panel { margin: 20px 0; padding: 18px; border: 1px solid #315b75; border-radius: 10px; background: #102638; }
+    .code-label { color: #9fb3c8; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+    .code-row { display: flex; gap: 8px; margin-top: 8px; }
+    input {
+      min-width: 0; flex: 1; padding: 12px; border: 1px solid #456176;
+      border-radius: 7px; background: #0d1117; color: #fff;
+      font: 700 24px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+      letter-spacing: .12em; text-align: center;
+    }
+    button, a.button {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 10px 14px; border: 0; border-radius: 7px; cursor: pointer;
+      background: #238636; color: white; font: 600 13px Arial, sans-serif; text-decoration: none;
+    }
+    button.secondary, a.secondary { background: #30363d; color: #e6edf3; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    a { color: #58a6ff; }
+    .small { font-size: 12px; color: #8b949e; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">Code-push · GitHub authorization</div>
+    <h1>Connect your GitHub account</h1>
+    <p>Code-push uses GitHub OAuth Device Flow to access the repositories you approve. Keep this tab open while you authorize in GitHub.</p>
+    <div class="status" id="auth-status" role="status" aria-live="polite">Requesting a verification code from GitHub…</div>
+
+    <section class="code-panel" id="code-panel" hidden>
+      <div class="code-label">Your one-time verification code</div>
+      <div class="code-row">
+        <input id="user-code" type="text" readonly aria-label="GitHub verification code">
+        <button id="btn-copy" class="secondary" type="button">Copy</button>
+      </div>
+      <div class="actions">
+        <a class="button" id="verification-link" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Open GitHub</a>
+      </div>
+      <p class="small">Enter this code on GitHub and approve Code-push. Return here; this tab will finish automatically.</p>
+    </section>
+
+    <div class="actions">
+      <button id="btn-retry" class="secondary" type="button" hidden>Try again</button>
+      <button id="btn-close" class="secondary" type="button" hidden>Close tab</button>
+    </div>
+  </main>
+  <script src="auth.js"></script>
+</body>
+</html>

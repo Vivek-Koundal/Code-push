@@ -39,6 +39,7 @@ jobs:
         run: |
           node tests/test-approach-detector.js
           node tests/test-background-stats.js
+          node tests/test-github-auth.js
           node tests/test-python-fingerprints.js
           node tests/test-background-sync.js
           node tests/test-platform-routing.js

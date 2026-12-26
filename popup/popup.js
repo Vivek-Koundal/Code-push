@@ -52,9 +52,9 @@ document.querySelectorAll(".tab").forEach(tab => {
 // ── Init ────────────────────────────────────────────────────────────────────
 
 async function init() {
-  // Set redirect URI display
-  const redirectEl = document.getElementById("redirect-uri");
-  if (redirectEl) redirectEl.textContent = chrome.identity.getRedirectURL("github");
+  const oauthSettings = await chrome.storage.local.get("github_client_id");
+  const clientIdInput = document.getElementById("client-id-input");
+  if (clientIdInput) clientIdInput.value = oauthSettings.github_client_id || "";
 
   const status = await msg("get_status");
 
@@ -151,31 +151,26 @@ document.getElementById("btn-save-pat").addEventListener("click", async () => {
 
 // ── Auth: OAuth Flow ────────────────────────────────────────────────────────
 
-document.getElementById("btn-save-oauth-settings").addEventListener("click", async () => {
-  const clientId = document.getElementById("client-id-input").value.trim();
-  const clientSecret = document.getElementById("client-secret-input").value.trim();
-  const res = await msg("save_settings", { clientId, clientSecret });
-  if (res?.success) setAlert("auth-alert", "Settings saved. Now click Authorize.", "info");
-});
-
 document.getElementById("btn-oauth").addEventListener("click", async () => {
+  const clientId = document.getElementById("client-id-input").value.trim();
+  if (!clientId) {
+    setAlert("auth-alert", "Enter your GitHub OAuth App Client ID first.", "error");
+    return;
+  }
+
   const btn = document.getElementById("btn-oauth");
-  const origHtml = btn.innerHTML;
-  setLoading(btn, true, "Opening GitHub…");
+  const originalHtml = btn.innerHTML;
+  setLoading(btn, true, "Opening authorization…");
   clearAlert("auth-alert");
 
-  const res = await msg("authorize_github");
-
-  if (res?.success) {
-    btn.innerHTML = origHtml;
-    btn.disabled = false;
-    showView("view-setup");
-    const status = await msg("get_status");
-    renderProfile("profile-display", status);
-    updateBadge("No Repo", false);
-  } else {
-    setAlert("auth-alert", res?.error || "OAuth failed. Make sure Client ID is set.", "error");
-    btn.innerHTML = origHtml;
+  try {
+    const saved = await msg("save_settings", { clientId });
+    if (!saved?.success) throw new Error(saved?.error || "Could not save the OAuth Client ID.");
+    await chrome.tabs.create({ url: chrome.runtime.getURL("auth.html") });
+    window.close();
+  } catch (error) {
+    setAlert("auth-alert", error.message || "Could not start GitHub authorization.", "error");
+    btn.innerHTML = originalHtml;
     btn.disabled = false;
   }
 });
