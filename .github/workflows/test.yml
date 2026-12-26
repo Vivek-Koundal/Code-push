@@ -1,0 +1,52 @@
+name: Test Code-push
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate extension manifest
+        run: python -c "import json; json.load(open('manifest.json', encoding='utf-8'))"
+
+      - name: Build bundled Python AST parser
+        run: |
+          npm install
+          npm run build
+
+      - name: Run shared extension tests
+        run: |
+          node tests/test-approach-detector.js
+          node tests/test-background-stats.js
+          node tests/test-python-fingerprints.js
+          node tests/test-background-sync.js
+          node tests/test-platform-routing.js
+          node tests/test-release-metadata.js
+
+      - name: Run AlgoMaster integration tests
+        run: |
+          node platforms/algomaster/tests/test-curriculum-parser.js
+          node platforms/algomaster/tests/test-review-card-timer.js
+          node platforms/algomaster/tests/test-submission-classification.js
+          node platforms/algomaster/tests/test-submission-queue.js

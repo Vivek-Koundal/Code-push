@@ -12,6 +12,8 @@ Code-push detects accepted coding-platform submissions and organizes their solut
 
 Platform integrations live under `platforms/<platform-id>/`. Each platform owns its page bridge, content integration, platform data and integration tests. Shared GitHub synchronization, storage, popup UI, AST tooling and duplicate detection stay outside platform folders.
 
+AlgoMaster problems retain the existing **Main Topic → Subtopic → Problem** layout in the destination repository.
+
 ## Repository layout
 
 ```text
@@ -51,6 +53,7 @@ To load the extension, open `chrome://extensions`, enable Developer mode, choose
 node tests/test-approach-detector.js
 node tests/test-background-stats.js
 node tests/test-background-sync.js
+node tests/test-platform-routing.js
 node tests/test-python-fingerprints.js
 node platforms/algomaster/tests/test-curriculum-parser.js
 node platforms/algomaster/tests/test-review-card-timer.js
