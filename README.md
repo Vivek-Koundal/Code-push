@@ -1,8 +1,22 @@
-# Code-push
+<div align="center">
+  <h1>
+    <img src="https://github.com/rifulgoyal/Hosting-links/blob/main/63ad629e-2a1e-40ca-a791-f44f49facd9a.png" alt="Code-push Logo" align="absmiddle" />
+    Code-push
+  </h1>
+  <h3>Version 1.8.0· Chrome Manifest V3</h3>
+</div>
 
-**Version 1.8.0** · Chrome Manifest V3
+
+
 
 Code-push detects accepted coding-platform submissions and organizes their solutions in a GitHub repository. It filters duplicate implementations and supports multiple named approaches per problem.
+
+## Extension Download 📥⬇️
+[![GitHub release](https://shields.io/github/v/release/rifulgoyal/Code-push)](https://github.com/rifulgoyal/Code-push/releases)
+
+📦 **Direct Download:** [Code-push-v1.8.0.zip](https://github.com/rifulgoyal/Code-push/releases/download/v1.8.0/Code-push-v1.8.0.zip)
+
+
 
 ## Platform support
 
